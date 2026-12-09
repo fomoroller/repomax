@@ -86,6 +86,8 @@ user instructions go here
 
 D. Architect Prompt Block
 
+<meta prompt n = "Architect">
+
 Purpose:
 A predefined template aimed at a senior software architect. It instructs ChatGPT o1 Pro to break down and plan out changes from an architectural perspective.
 
@@ -113,11 +115,13 @@ You may include short code snippets to illustrate specific patterns, signatures,
 
 Focus solely on the technical implementation plan - exclude testing, validation, and deployment considerations unless they directly impact the architecture.
 
-
+</meta prompt n>
 
 ⸻
 
 E. Engineer Prompt Block
+
+<meta prompt n = "Engineer">
 
 Purpose:
 A predefined template intended for a senior software engineer. It directs ChatGPT o1 Pro to provide clear, actionable code changes with complete code examples where necessary.
@@ -141,7 +145,7 @@ Only show code units that actually change.
 
 [Complete code block for this change]
 
-
+</meta prompt n>
 
 ⸻
 
@@ -152,9 +156,9 @@ Allows for a fully custom prompt provided by the user or stored as a saved promp
 
 Full Prompt Example:
 
-<meta prompt 1 = "Custom">
+<meta prompt n = "Custom">
 Custom Prompt goes here
-</meta prompt 1>
+</meta prompt n>
 
 
 

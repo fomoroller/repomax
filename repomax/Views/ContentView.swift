@@ -64,6 +64,23 @@ struct ContentView: View {
             RolePromptSelectorView()
                 .environmentObject(appState)
         }
+        // Toast overlay for copy success
+        .overlay(
+            Group {
+                if appState.showCopySuccess {
+                    Text("Copied to Clipboard!")
+                        .font(.system(size: 14, weight: .semibold))
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .background(Color.black.opacity(0.85))
+                        .foregroundColor(.white)
+                        .cornerRadius(8)
+                        .transition(.opacity)
+                        .zIndex(1)
+                }
+            }, alignment: .center
+        )
+        .animation(.easeInOut(duration: 0.25), value: appState.showCopySuccess)
     }
 }
 
@@ -766,11 +783,6 @@ struct InstructionCard: View {
 
 struct ComposeView: View {
     @EnvironmentObject var appState: AppState
-    @State private var instructionsText = "" {
-        didSet {
-            appState.instructionsText = instructionsText
-        }
-    }
     @State private var showCodeMap = false
     @State private var showClipboardSettings = false
     @State private var showXMLFormatSettings = false
@@ -808,7 +820,11 @@ struct ComposeView: View {
     
     // Format total tokens for display
     func calculateTotalTokens() -> String {
-        let totalTokens = getTotalTokens()
+        var totalTokens = getTotalTokens()
+        
+        // Add instructions tokens to the display count
+        totalTokens += appState.instructionsText.count / 4
+        
         return formatTokenSize(totalTokens)
     }
     
@@ -821,18 +837,20 @@ struct ComposeView: View {
             totalTokens += appState.instructionsText.count / 4
         }
         
-        // Add prompt tokens based on current role
-        switch appState.currentRole {
-        case .architect:
-            totalTokens += appState.architectPromptTemplate.count / 4
-        case .engineer:
-            totalTokens += appState.engineerPromptTemplate.count / 4
-        case .custom(let name):
-            if let customRole = appState.customRoles.first(where: { $0.name == name }) {
-                totalTokens += customRole.prompt.count / 4
+        // Add prompt tokens based on selected roles
+        for role in appState.selectedRoles {
+            switch role {
+            case .architect:
+                totalTokens += appState.architectPromptTemplate.count / 4
+            case .engineer:
+                totalTokens += appState.engineerPromptTemplate.count / 4
+            case .custom(let name):
+                if let customRole = appState.customRoles.first(where: { $0.name == name }) {
+                    totalTokens += customRole.prompt.count / 4
+                }
+            case .none:
+                break
             }
-        case .none:
-            break
         }
         
         // Add code map tokens
@@ -919,12 +937,12 @@ struct ComposeView: View {
                     // Architect toggle
                     ToggleButton(
                         title: "Architect",
-                        isSelected: appState.currentRole == .architect,
+                        isSelected: appState.selectedRoles.contains(.architect),
                         action: {
-                            if appState.currentRole == .architect {
-                                appState.currentRole = .none
+                            if appState.selectedRoles.contains(.architect) {
+                                appState.selectedRoles.remove(.architect)
                             } else {
-                                appState.currentRole = .architect
+                                appState.selectedRoles.insert(.architect)
                             }
                         }
                     )
@@ -932,12 +950,12 @@ struct ComposeView: View {
                     // Engineer toggle
                     ToggleButton(
                         title: "Engineer",
-                        isSelected: appState.currentRole == .engineer,
+                        isSelected: appState.selectedRoles.contains(.engineer),
                         action: {
-                            if appState.currentRole == .engineer {
-                                appState.currentRole = .none
+                            if appState.selectedRoles.contains(.engineer) {
+                                appState.selectedRoles.remove(.engineer)
                             } else {
-                                appState.currentRole = .engineer
+                                appState.selectedRoles.insert(.engineer)
                             }
                         }
                     )
@@ -946,12 +964,13 @@ struct ComposeView: View {
                     ForEach(appState.customRoles) { role in
                         ToggleButton(
                             title: role.name,
-                            isSelected: appState.currentRole == .custom(role.name),
+                            isSelected: appState.selectedRoles.contains(.custom(role.name)),
                             action: {
-                                if appState.currentRole == .custom(role.name) {
-                                    appState.currentRole = .none
+                                let customRole = AppState.Role.custom(role.name)
+                                if appState.selectedRoles.contains(customRole) {
+                                    appState.selectedRoles.remove(customRole)
                                 } else {
-                                    appState.currentRole = .custom(role.name)
+                                    appState.selectedRoles.insert(customRole)
                                 }
                             }
                         )
@@ -1000,14 +1019,14 @@ struct ComposeView: View {
                     Spacer()
                     
                     Button {
-                        instructionsText = ""
+                        appState.instructionsText = ""
                     } label: {
                         Image(systemName: "xmark.circle.fill")
                             .font(.system(size: 14))
                             .foregroundColor(.secondary)
                     }
                     .buttonStyle(.plain)
-                    .opacity(instructionsText.isEmpty ? 0 : 1)
+                    .opacity(appState.instructionsText.isEmpty ? 0 : 1)
                 }
                 
                 // Text editor with glass background
@@ -1015,13 +1034,13 @@ struct ComposeView: View {
                     VisualEffectView(material: .menu, blendingMode: .withinWindow)
                         .clipShape(RoundedRectangle(cornerRadius: 10))
                     
-                    TextEditor(text: $instructionsText)
+                    TextEditor(text: $appState.instructionsText)
                         .font(.system(.body))
                         .padding(12)
                         .background(Color.clear)
                         .scrollContentBackground(.hidden)
                     
-                    if instructionsText.isEmpty {
+                    if appState.instructionsText.isEmpty {
                         Text("Enter your instructions for the AI here...")
                             .font(.system(.body))
                             .foregroundColor(.secondary)
@@ -1149,8 +1168,8 @@ struct ComposeView: View {
                             ModernPill(text: "Instructions", color: .blue)
                         }
                         
-                        if appState.currentRole != .none {
-                            ModernPill(text: "Role: \(appState.currentRole.displayName)", color: .purple)
+                        ForEach(Array(appState.selectedRoles.filter { $0 != .none }), id: \.self) { role in
+                            ModernPill(text: "Role: \(role.displayName)", color: .purple)
                         }
                         
                         if appState.clipboardSettings.includeCodeMap {
@@ -1694,32 +1713,38 @@ struct RolePromptView: View {
     
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            if appState.currentRole == .architect {
-                Text("[Architect]")
-                    .font(.title2)
-                    .fontWeight(.bold)
-                
-                Text("You are a senior software architect specializing in code design and implementation planning. Your role is to:")
-                    .padding(.bottom, 8)
-                
-                Text("1. Analyze the requested changes and break them down into clear, actionable steps")
-                Text("2. Create a detailed implementation plan that includes:")
-                Text("   - Files that need to be modified")
-                Text("   - Specific code sections")
-            } else if appState.currentRole == .engineer {
-                Text("[Engineer]")
-                    .font(.title2)
-                    .fontWeight(.bold)
-                
-                Text("You are a senior software engineer whose role is to provide clear, actionable code changes. For each edit required:")
-                    .padding(.bottom, 8)
-                
-                Text("1. Specify locations and changes:")
-                Text("   - File path/name")
-                Text("   - Function/class being modified")
-                Text("   - The type of change (add/modify/remove)")
-                
-                Text("2. Show complete code for:")
+            Text("Selected Role Prompts")
+                .font(.title2)
+                .fontWeight(.bold)
+            
+            if appState.selectedRoles.isEmpty {
+                Text("No role prompts selected")
+                    .foregroundColor(.secondary)
+            } else {
+                ForEach(Array(appState.selectedRoles.filter { $0 != .none }), id: \.self) { role in
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("[\(role.displayName)]")
+                            .font(.headline)
+                            .fontWeight(.semibold)
+                        
+                        switch role {
+                        case .architect:
+                            Text("You are a senior software architect specializing in code design and implementation planning.")
+                        case .engineer:
+                            Text("You are a senior software engineer whose role is to provide clear, actionable code changes.")
+                        case .custom(let name):
+                            if let customRole = appState.customRoles.first(where: { $0.name == name }) {
+                                Text(customRole.prompt)
+                                    .lineLimit(3)
+                            }
+                        case .none:
+                            EmptyView()
+                        }
+                    }
+                    .padding()
+                    .background(Color.secondary.opacity(0.1))
+                    .cornerRadius(8)
+                }
             }
             
             Spacer()

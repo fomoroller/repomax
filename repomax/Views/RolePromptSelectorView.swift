@@ -23,7 +23,7 @@ struct RolePromptSelectorView: View {
                     .font(.headline)
                 
                 Button {
-                    appState.currentRole = .architect
+                    appState.selectedRoles.insert(.architect)
                     appState.useArchitectPrompt()
                     presentationMode.wrappedValue.dismiss()
                 } label: {
@@ -43,7 +43,7 @@ struct RolePromptSelectorView: View {
                 .buttonStyle(.plain)
                 
                 Button {
-                    appState.currentRole = .engineer
+                    appState.selectedRoles.insert(.engineer)
                     appState.useEngineerPrompt()
                     presentationMode.wrappedValue.dismiss()
                 } label: {
@@ -95,7 +95,7 @@ struct RolePromptSelectorView: View {
                 } else {
                     ForEach(appState.customRoles) { role in
                         Button {
-                            appState.currentRole = .custom(role.name)
+                            appState.selectedRoles.insert(.custom(role.name))
                             appState.instructionsText = role.prompt
                             presentationMode.wrappedValue.dismiss()
                         } label: {
