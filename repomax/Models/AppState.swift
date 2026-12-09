@@ -18,7 +18,7 @@ class AppState: ObservableObject {
     @Published var showRolePromptSelector: Bool = false
     @Published var showIgnorePatterns: Bool = false
     @Published var showMergeModal: Bool = false
-    @Published var currentRole: Role = .none
+    @Published var selectedRoles: Set<Role> = []
     @Published var currentWorkspacePath: String? = nil
     @Published var recentWorkspaces: [String] = []
     @Published var virtualGitignore: String = ""
@@ -30,6 +30,7 @@ class AppState: ObservableObject {
     @Published var customRoles: [CustomRole] = []
     private var gitignoreParser: GitignoreParser?
     private var workspaceBasePath: String?
+    @Published var showCopySuccess: Bool = false
     
     enum FormatOption: String {
         case none = "None"
@@ -46,23 +47,11 @@ class AppState: ObservableObject {
         case compose, apply
     }
     
-    enum Role: Equatable {
+    enum Role: Hashable {
         case none
         case architect
         case engineer
         case custom(String)
-        
-        // Custom implementation of Equatable to handle associated values
-        static func == (lhs: Role, rhs: Role) -> Bool {
-            switch (lhs, rhs) {
-            case (.architect, .architect), (.engineer, .engineer), (.none, .none):
-                return true
-            case let (.custom(name1), .custom(name2)):
-                return name1 == name2
-            default:
-                return false
-            }
-        }
     }
     
     // Define CustomRole as a nested type
@@ -311,7 +300,7 @@ class AppState: ObservableObject {
         return combinedPatterns.joined(separator: "\n\n")
     }
 
-    private func loadDirectory(at path: String, withGitignore gitignoreParser: GitignoreParser, basePath: String) -> [FileItem] {
+    nonisolated private func loadDirectory(at path: String, withGitignore gitignoreParser: GitignoreParser, basePath: String) -> [FileItem] {
         var items: [FileItem] = []
         
         do {
@@ -538,29 +527,52 @@ class AppState: ObservableObject {
         }
         
         // 3. Add user instructions if enabled
-        if clipboardSettings.includeInstructions && !instructionsText.isEmpty {
+        if clipboardSettings.includeInstructions {
             textToCopy += "<user_instructions>\n"
             textToCopy += instructionsText
             textToCopy += "\n</user_instructions>\n\n"
         }
         
-        // 4. Add prompt based on current role
-        switch currentRole {
-        case .architect:
-            textToCopy += architectPromptTemplate
-            textToCopy += "\n\n"
-        case .engineer:
-            textToCopy += engineerPromptTemplate
-            textToCopy += "\n\n"
-        case .custom(let name):
-            if let customRole = customRoles.first(where: { $0.name == name }) {
-                textToCopy += "<meta prompt 1 = \"Custom\">\n"
-                textToCopy += customRole.prompt
-                textToCopy += "\n</meta prompt 1>\n\n"
+        // 4. Add prompts based on selected roles, numbered sequentially
+        let sortedRoles = selectedRoles.filter { $0 != .none }.sorted { role1, role2 in
+            // Sort order: architect, engineer, then custom roles alphabetically
+            switch (role1, role2) {
+            case (.architect, .engineer), (.architect, .custom(_)):
+                return true
+            case (.engineer, .architect):
+                return false
+            case (.engineer, .custom(_)):
+                return true
+            case (.custom(_), .architect), (.custom(_), .engineer):
+                return false
+            case (.custom(let name1), .custom(let name2)):
+                return name1 < name2
+            default:
+                return false
             }
-        case .none:
-            // No prompt to add
-            break
+        }
+        
+        for (index, role) in sortedRoles.enumerated() {
+            let promptNumber = index + 1
+            switch role {
+            case .architect:
+                textToCopy += "<meta prompt \(promptNumber) = \"Architect\">\n"
+                textToCopy += architectPromptTemplate
+                textToCopy += "\n</meta prompt \(promptNumber)>\n\n"
+            case .engineer:
+                textToCopy += "<meta prompt \(promptNumber) = \"Engineer\">\n"
+                textToCopy += engineerPromptTemplate
+                textToCopy += "\n</meta prompt \(promptNumber)>\n\n"
+            case .custom(let name):
+                if let customRole = customRoles.first(where: { $0.name == name }) {
+                    textToCopy += "<meta prompt \(promptNumber) = \"Custom\">\n"
+                    textToCopy += customRole.prompt
+                    textToCopy += "\n</meta prompt \(promptNumber)>\n\n"
+                }
+            case .none:
+                // No prompt to add
+                break
+            }
         }
         
         // 5. Add XML formatting instructions if needed (only if not .none)
@@ -661,6 +673,10 @@ class AppState: ObservableObject {
         }
         
         copyToClipboard(textToCopy)
+        showCopySuccess = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+            self.showCopySuccess = false
+        }
     }
     
     // Parse the AI response to identify changes
@@ -873,8 +889,8 @@ class AppState: ObservableObject {
     func addCustomRole(name: String, prompt: String) {
         let newRole = CustomRole(name: name, prompt: prompt)
         customRoles.append(newRole)
-        // Set the current role to the new custom role
-        currentRole = .custom(name)
+        // Add the new custom role to selected roles
+        selectedRoles.insert(.custom(name))
     }
     
     // Helper function to create a tree structure representation of files

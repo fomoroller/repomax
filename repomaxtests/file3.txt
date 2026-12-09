@@ -1,0 +1,1 @@
+content of file 3.txt
